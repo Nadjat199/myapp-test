@@ -210,10 +210,29 @@ jobs:
 
       - name: Load Docker image
         run: docker load -i ${{ matrix.component }}.tar
+     
       - name: Debug OIDC
-        uses: github/actions-oidc-debugger@main
-        with:
-          audience: sts.amazonaws.com
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TOKEN=$(curl -fsS \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
+            | jq -r '.value')
+
+          echo "::add-mask::$TOKEN"
+
+          python3 -c '
+          import sys, json, base64
+          payload = sys.stdin.read().strip().split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+          for key in ["sub", "aud", "repository", "ref", "iss"]:
+              print(f"{key}: {claims.get(key)}")
+          ' <<< "$TOKEN"
+
+          unset TOKEN
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
